@@ -82,7 +82,7 @@ h2.title{color:#fff;font-size:clamp(26px,4vw,36px);margin:4px 0 14px;text-align:
 @keyframes pop{from{transform:scale(.5);opacity:0}to{transform:none;opacity:1}}
 .fb img{width:min(240px,62%);display:block;margin:-4px auto 4px}
 .fb h3{margin:0 0 6px;font-size:26px}
-.fb.good h3{color:var(--ok)}.fb.bad h3{color:var(--bad)}
+.fb.info h3{color:var(--p)}.fb.good h3{color:var(--ok)}.fb.bad h3{color:var(--bad)}
 .fb p{margin:0 0 14px;font-weight:700;font-size:18px}
 .fb .why{background:#fff;border-radius:14px;border:2px solid var(--line);padding:10px 12px;text-align:left;font-weight:700;font-size:16.5px}
 .fb .why:empty{display:none}
@@ -214,6 +214,7 @@ body.test .key{display:block}
     <div class="sent" id="qSent"></div>
     <div id="qBody"></div>
     <p class="tries" id="qTries"></p>
+    <div class="actions" id="skipRow" hidden><button class="btn ghost" id="skipBtn" type="button">Skip – show answer &amp; next ➜</button></div>
   </div>
   <div class="center" style="margin-top:16px"><button class="btn ghost" id="quitBtn">⟵ Back to stations</button></div>
 </section>
@@ -247,6 +248,7 @@ body.test .key{display:block}
     <p id="fbMsg"></p>
     <div class="why" id="fbWhy"></div>
     <button class="btn purple" id="fbBtn" style="margin-top:14px;min-width:180px"></button>
+    <div><button class="btn ghost" id="fbSkip" style="margin-top:10px;min-height:44px;padding:8px 18px;font-size:16px" hidden>Skip – show answer &amp; next ➜</button></div>
   </div>
 </div>
 
@@ -371,7 +373,7 @@ const S = [
  {n:21,t:"mc",q:"Choose the word that rhymes with <b>light</b>.",s:"",o:["night","leaf","late"],a:"night",e:"l<b>ight</b> – n<b>ight</b>. The end sounds match."},
  {n:22,t:"mc",q:"Choose the word that means <b>they are</b>.",s:"___ reading their poems aloud.",o:["There","Their","They’re"],a:"They’re",e:"<b>They’re</b> = they are."},
  {n:23,t:"mc",q:"Choose the correct word to show a <b>place</b>.",s:"Please sit over ___.",o:["there","their","they’re"],a:"there",e:"<b>there</b> is for a place (it has <i>here</i> inside it!)."},
- {n:24,t:"tx",c:"set",q:"Copy the <b>two words</b> that rhyme.",s:"The frog sat on a log near the pond.",a:"frog log",e:"fr<b>og</b> – l<b>og</b>. The end sounds match."},
+ {n:24,t:"tx",c:"set",q:"Copy the <b>two words</b> that rhyme.",s:"The frog sat on a log near the pond.",a:"frog log",h:"Look for two words that end with the same sound <b>-og</b>.",e:"fr<b>og</b> – l<b>og</b>. The end sounds match."},
  {n:25,t:"tx",c:"x",q:"Copy the sentence. Correct the bold <b>plural noun</b> and add <b>two list commas</b>. Do not put a comma before <b>and</b>.",s:"I saw <b>ponys</b> ducks goats and hens.",a:"I saw ponies, ducks, goats and hens.",e:"pony → <b>ponies</b> (consonant + y). Commas: ponies<b>,</b> ducks<b>,</b> goats and hens."}
  ]}
 ];
@@ -381,7 +383,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const plain = h => { const d=document.createElement("div"); d.innerHTML=h; return d.textContent; };
 const shuffle = a => { a=a.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
-const norm = s => String(s).replace(/[‘’`´]/g,"'").replace(/[“”„″]/g,'"').replace(/ /g," ").replace(/\s+/g," ").replace(/\s+([,.?!])/g,"$1").trim();
+/* spacing never counts: double spaces, a space before a comma, or no space after it are all fine.
+   Spelling, capital letters and punctuation marks still count. */
+const norm = s => String(s).replace(/[‘’`´]/g,"'").replace(/[“”„″]/g,'"').replace(/[\u00a0\u200b\u2009]/g," ").replace(/\s*([,.?!;:'"])\s*/g,"$1").replace(/\s+/g," ").trim();
 const loose = s => norm(s).toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").trim();
 const wordOnly = s => norm(s).replace(/^[\s"',.?!]+|[\s"',.?!]+$/g,"");
 const store = { get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}} };
@@ -514,6 +518,7 @@ function render(){
   $("qKey").textContent="Teacher key: "+(Array.isArray(q.a)?q.a[0]:q.a)+"   (Q"+q.n+" in the worksheet)";
   $("qSent").innerHTML=q.s; $("qSent").style.display=q.s?"":"none";
   $("qTries").textContent="";
+  $("skipRow").hidden=true;
   if(q.t==="mc"){
     $("qBody").innerHTML=`<div class="opts">${run.cur.opts.map((o,i)=>`<button class="opt" data-v="${esc(o)}"><span class="k">${"ABC"[i]}</span><span>${esc(o)}</span></button>`).join("")}</div>`;
     document.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{ if(!b.disabled) submit(b.dataset.v,b); });
@@ -529,6 +534,13 @@ function render(){
     inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(!$("ov").classList.contains("on")) submit(inp.value);} });
   }
 }
+function skipQ(){
+  const q=run.cur.q, a=Array.isArray(q.a)?q.a[0]:q.a;
+  run.log.push({n:q.n, q:plain(q.q), s:plain(q.s), a, attempts:run.cur.attempts, wrong:run.cur.wrong.slice(), first:false, skipped:true, e:plain(q.e)});
+  $("ov").classList.remove("on"); stopAll();
+  pop(null, "Here is the answer", "Read it, then go on. You can practise it again later!", `The answer is: <b style="color:var(--ok)">${esc(a)}</b><br>${q.e}`, run.i+1<run.order.length?"Next question ➜":"See my report ➜", next);
+}
+function showSkip(){ const r=$("skipRow"); if(r) r.hidden=false; }
 function submit(ans, btn){
   const q=run.cur.q, r=check(q,ans);
   if(r.empty){ $("qTries").textContent="Write your answer first ✏️"; return; }
@@ -557,20 +569,29 @@ function submit(ans, btn){
     let why=q.e;
     if(q.t==="tx" && q.c!=="x" && run.cur.attempts===1){
       const a=wordOnly(Array.isArray(q.a)?q.a[0]:q.a), nw=a.split(" ").length;
-      why = `Hint: the answer is <b>${nw} word${nw>1?"s":""}</b> and starts with <b>“${esc(a[0])}”</b>. Read the question again carefully.`;
+      /* first wrong try: the rule from the explanation, with the answer itself hidden (loaf → l_____) */
+      const hide = w => w[0] + "_".repeat(Math.max(w.length-1,1));
+      let masked = q.e;
+      a.split(" ").filter(Boolean).forEach(w=>{ const rx=new RegExp("(^|[^A-Za-z’'])("+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")(?![A-Za-z’'])","gi"); masked=masked.replace(rx,(m,pre,word)=>pre+hide(word)); });
+      if(q.h) masked=q.h;
+      why = `${masked}<br><small>The answer is <b>${nw} word${nw>1?"s":""}</b>. Try again!</small>`;
     }
-    pop(false, "Oops! Try again", msg, why, "Try again ↺", ()=>{ const i=$("ans"); if(i){ i.focus(); i.select(); } });
+    showSkip();
+    pop(false, "Oops! Try again", msg, why, "Try again ↺", ()=>{ const i=$("ans"); if(i){ i.focus(); i.select(); } }, true);
   }
 }
-function pop(good,title,msg,why,btnText,after){
-  $("fb").className="fb "+(good?"good":"bad");
-  $("fbImg").src = good?IMG.ok:IMG.oops; $("fbImg").alt=good?"Correct":"Oops";
+function pop(good,title,msg,why,btnText,after,canSkip){
+  $("fb").className="fb "+(good===true?"good":good===false?"bad":"info");
+  $("fbImg").src = good===true?IMG.ok:good===false?IMG.oops:IMG.hero; $("fbImg").alt=good===true?"Correct":good===false?"Oops":"";
+  $("fbSkip").hidden=!canSkip;
   $("fbTitle").textContent=title; $("fbMsg").textContent=msg; $("fbWhy").innerHTML=why?("💡 "+why):"";
   $("fbBtn").textContent=btnText;
   $("fbBtn").onclick=()=>{ $("ov").classList.remove("on"); stopAll(); if(after) after(); };
   $("ov").classList.add("on"); setTimeout(()=>$("fbBtn").focus(),50);
 }
 function next(){ run.i++; if(run.i<run.order.length) render(); else finishStation(); }
+$("fbSkip").onclick=()=>skipQ();
+$("skipBtn").onclick=()=>skipQ();
 $("quitBtn").onclick=()=>{ if(run && run.i>0 && !quitAsk){ quitAsk=true; $("qTries").textContent="Tap again to leave. This station's answers will not be saved."; setTimeout(()=>quitAsk=false,4000); return; } quitAsk=false; run=null; menu(); };
 
 const starsFor = s => s>=23?3:s>=17?2:s>=10?1:0;
@@ -586,7 +607,7 @@ function finishStation(){
 function mistakesTable(ms){
   if(!ms.length) return `<p class="tip">🌟 No mistakes – every answer was right the first time!</p>`;
   return `<table class="stack"><thead><tr><th>Q</th><th>Question</th><th>Your answer</th><th>Correct answer</th><th>Tries</th></tr></thead><tbody>${
-    ms.map(m=>`<tr><td data-l="Q">${m.n}</td><td data-l="Question">${esc(m.q)}${m.s?`<br><small>${esc(m.s)}</small>`:""}<br><small>💡 ${esc(m.e)}</small></td><td data-l="Your answer"><span class="bad">${m.wrong.map(esc).join("<br>")}</span></td><td data-l="Correct answer"><span class="good">${esc(m.a)}</span></td><td data-l="Tries">${m.attempts}</td></tr>`).join("")}</tbody></table>`;
+    ms.map(m=>`<tr><td data-l="Q">${m.n}</td><td data-l="Question">${esc(m.q)}${m.s?`<br><small>${esc(m.s)}</small>`:""}<br><small>💡 ${esc(m.e)}</small></td><td data-l="Your answer"><span class="bad">${m.wrong.map(esc).join("<br>")||"–"}</span></td><td data-l="Correct answer"><span class="good">${esc(m.a)}</span></td><td data-l="Tries">${m.attempts}${m.skipped?"<br><small>skipped</small>":""}</td></tr>`).join("")}</tbody></table>`;
 }
 function stationReport(st,res,isNew){
   const R=myResults(), got=S.filter(s=>R[s.id]).length;
@@ -618,7 +639,7 @@ function stationReport(st,res,isNew){
 function stationText(st,res){
   let t=`SPARK ACADEMY – Year 4 Grammar Stations (Training)\nStudent: ${student.name}\nSPK ID: ${student.id}\nStation ${st.id}: ${st.title}\nTime doing this station: #${res.tries}\nDate: ${res.date}\nFirst-try score: ${res.score}/25 (${Math.round(res.score/25*100)}%)\nTotal tries: ${res.totalAttempts}\nTime: ${fmtTime(res.time)}\n\nMISTAKES (${res.mistakes.length}):\n`;
   if(!res.mistakes.length) t+="None – all correct on the first try.\n";
-  res.mistakes.forEach(m=>{ t+=`\nQ${m.n}. ${m.q}${m.s?"\n   "+m.s:""}\n   Wrong answer(s): ${m.wrong.join("  |  ")}\n   Correct answer: ${m.a}\n   Tries: ${m.attempts}\n`; });
+  res.mistakes.forEach(m=>{ t+=`\nQ${m.n}. ${m.q}${m.s?"\n   "+m.s:""}\n   Wrong answer(s): ${m.wrong.join("  |  ")}\n   Correct answer: ${m.a}\n   Tries: ${m.attempts}${m.skipped?" (skipped)":""}\n`; });
   return t;
 }
 function finalReport(){
